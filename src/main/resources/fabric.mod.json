@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "playerhider",
+  "version": "${version}",
+  "name": "Player Hider",
+  "description": "Ukrywa innych graczy po stronie klienta i blokuje ich atakowanie. Y - przełącznik, U - menu.",
+  "license": "All-Rights-Reserved",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["com.example.playerhider.PlayerHiderClient"]
+  },
+  "mixins": [
+    { "config": "playerhider.client.mixins.json", "environment": "client" }
+  ],
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "minecraft": "1.21.4",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}
