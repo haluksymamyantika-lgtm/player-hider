@@ -306,7 +306,7 @@ public class PlayerHiderScreen extends Screen {
 		center(c, name, 0, 1, neon);
 		center(c, name, 0, 0, col[TXT]);
 		c.getMatrices().pop();
-
+center(c, "by Rezygnacja", left + W / 2, top + 23, col[MUTED]);
 		text(c, "KLAWISZE", left + 14, top + 90, col[MUTED]);
 		text(c, toggleConflict ? "Ukrywanie ⚠ konflikt" : "Ukrywanie", left + 22, top + 111,
 				toggleConflict ? WARN : col[TXT]);
