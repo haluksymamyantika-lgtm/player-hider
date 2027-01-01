@@ -1,25 +1,50 @@
 package com.example.playerhider;
 
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.screen.narration.NarrationMessageBuilder;
 import net.minecraft.client.gui.widget.PressableWidget;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.util.InputUtil;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
 import net.minecraft.text.Text;
 import net.minecraft.util.Util;
-import net.minecraft.util.math.MathHelper;
 import org.lwjgl.glfw.GLFW;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
 public class PlayerHiderScreen extends Screen {
-	private static final int W = 270;
-	private static final int H = 200;
-	private static final int WHITE = 0xFFFFFFFF;
-	private static final int GRAY = 0xFF94A3B8;
-	private static final int GREEN = 0xFF34D399;
-	private static final int RED = 0xFFFB7185;
+	private static final int W = 280;
+	private static final int H = 224;
+	private static final int BG = 0, CARD = 1, HOVER = 2, TXT = 3, MUTED = 4, A1 = 5, A2 = 6;
+
+	private enum Theme {
+		NOC("Noc", 0xFF0F1224, 0xFF1B2038, 0xFF2D3459, 0xFFFFFFFF, 0xFF94A3B8, 0xFF8B5CF6, 0xFF22D3EE),
+		BIALY("Biały", 0xFFFFFFFF, 0xFFF1F5F9, 0xFFE2E8F0, 0xFF0F172A, 0xFF64748B, 0xFF3B82F6, 0xFFA855F7),
+		ROZ("Róż", 0xFF1F0F1D, 0xFF35172F, 0xFF522246, 0xFFFFF1F8, 0xFFD8A7C4, 0xFFEC4899, 0xFFFB923C),
+		LAS("Las", 0xFF0B1A14, 0xFF132B21, 0xFF1F4433, 0xFFF0FDF4, 0xFF9CC5AD, 0xFF22C55E, 0xFFA3E635),
+		OGIEN("Ogień", 0xFF1A0C08, 0xFF2E150D, 0xFF4A2214, 0xFFFFF7ED, 0xFFD6A68F, 0xFFEF4444, 0xFFFACC15);
+
+		final String label;
+		final int[] colors;
+
+		Theme(String label, int... colors) {
+			this.label = label;
+			this.colors = colors;
+		}
+	}
+
+	private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("playerhider_theme.txt");
+	private static Theme theme = load();
 
 	private final float[][] stars = new float[60][3];
+	private final int[] col = theme.colors.clone();
+	private int[] from = theme.colors.clone();
+	private long switched;
 	private final long opened = Util.getMeasuringTimeMs();
 	private long lastFrame = opened;
 	private float step;
@@ -29,7 +54,7 @@ public class PlayerHiderScreen extends Screen {
 	private KeyBinding waiting;
 
 	public PlayerHiderScreen() {
-		super(Text.literal("✦ PLAYER HIDER ✦"));
+		super(Text.literal("PLAYER HIDER"));
 		for (float[] s : stars) {
 			s[0] = (float) Math.random();
 			s[1] = (float) Math.random();
@@ -37,32 +62,77 @@ public class PlayerHiderScreen extends Screen {
 		}
 	}
 
+	private static Theme load() {
+		try {
+			return Theme.valueOf(Files.readString(FILE).trim());
+		} catch (IOException | IllegalArgumentException e) {
+			return Theme.NOC;
+		}
+	}
+
+	private void select(Theme next) {
+		from = col.clone();
+		switched = Util.getMeasuringTimeMs();
+		theme = next;
+		try {
+			Files.writeString(FILE, next.name());
+		} catch (IOException e) {
+			// motyw zadziała, ale nie zapisze się po restarcie
+		}
+	}
+
 	@Override
 	protected void init() {
 		left = (width - W) / 2;
 		top = (height - H) / 2;
-		addDrawableChild(new Glow(left + 12, top + 36, W - 24, 42, null,
-				() -> PlayerHider.toggle(client)));
-		addKeyButton(PlayerHiderClient.toggleKey, top + 97);
-		addKeyButton(PlayerHiderClient.menuKey, top + 123);
-		addDrawableChild(new Glow(left + 12, top + H - 30, 118, 20, () -> Text.literal("↺ Domyślne"), () -> {
+
+		addDrawableChild(new Glow(left + 12, top + 38, W - 24, 42, "Ukrywanie graczy",
+				() -> PlayerHider.toggle(client), (c, x, y, w, h) -> {
+			boolean on = PlayerHider.isEnabled();
+			c.drawItem(new ItemStack(on ? Items.ENDER_EYE : Items.PLAYER_HEAD), x + 10, y + 13);
+			text(c, "Ukrywanie graczy", x + 34, y + 10, col[TXT]);
+			text(c, on ? "● WŁĄCZONE" : "● WYŁĄCZONE", x + 34, y + 25, on ? 0xFF10B981 : 0xFFF43F5E);
+			rounded(c, x + w - 60, y + 11, 48, 20, on ? 0xFF10B981 : 0xFF64748B);
+			rounded(c, x + w - 58 + Math.round(knob * 28), y + 13, 16, 16, 0xFFFFFFFF);
+		}));
+
+		addKeyButton(PlayerHiderClient.toggleKey, top + 101);
+		addKeyButton(PlayerHiderClient.menuKey, top + 125);
+
+		int i = 0;
+		for (Theme t : Theme.values()) {
+			addDrawableChild(new Glow(left + 12 + i++ * 52, top + 166, 48, 20, t.label,
+					() -> select(t), (c, x, y, w, h) -> {
+				rounded(c, x + 2, y + 2, w - 4, h - 4, t.colors[BG]);
+				c.fill(x + 6, y + h - 5, x + w - 6, y + h - 3, t.colors[A1]);
+				center(c, t.label, x + w / 2, y + 5, t.colors[TXT]);
+				if (theme == t) {
+					c.drawBorder(x, y, w, h, col[A1]);
+				}
+			}));
+		}
+
+		addButton(left + 12, "↺ Domyślne", () -> {
 			bind(PlayerHiderClient.toggleKey, PlayerHiderClient.toggleKey.getDefaultKey());
 			bind(PlayerHiderClient.menuKey, PlayerHiderClient.menuKey.getDefaultKey());
-		}));
-		addDrawableChild(new Glow(left + W - 130, top + H - 30, 118, 20,
-				() -> Text.literal("✔ Gotowe"), this::close));
+			select(Theme.NOC);
+		});
+		addButton(left + W - 134, "✔ Gotowe", this::close);
+	}
+
+	private void addButton(int x, String label, Runnable action) {
+		addDrawableChild(new Glow(x, top + H - 24, 122, 18, label, action,
+				(c, bx, by, w, h) -> center(c, label, bx + w / 2, by + 5, col[TXT])));
 	}
 
 	private void addKeyButton(KeyBinding key, int y) {
-		addDrawableChild(new Glow(left + W - 112, y, 100, 20, () -> keyLabel(key), () -> waiting = key));
-	}
-
-	private Text keyLabel(KeyBinding key) {
-		if (waiting == key) {
-			boolean blink = Util.getMeasuringTimeMs() / 400 % 2 == 0;
-			return Text.literal(blink ? "▶ naciśnij ◀" : "▷ naciśnij ◁");
-		}
-		return key.isUnbound() ? Text.literal("— brak —") : key.getBoundKeyLocalizedText();
+		addDrawableChild(new Glow(left + W - 118, y, 100, 20, "Zmień klawisz", () -> waiting = key,
+				(c, x, by, w, h) -> {
+			String label = waiting == key
+					? (Util.getMeasuringTimeMs() / 400 % 2 == 0 ? "▶ naciśnij ◀" : "▷ naciśnij ◁")
+					: key.isUnbound() ? "— brak —" : key.getBoundKeyLocalizedText().getString();
+			center(c, label, x + w / 2, by + 6, waiting == key ? col[A1] : col[TXT]);
+		}));
 	}
 
 	private void bind(KeyBinding key, InputUtil.Key input) {
@@ -72,11 +142,28 @@ public class PlayerHiderScreen extends Screen {
 		waiting = null;
 	}
 
-	private static int rainbow(float offset) {
-		float hue = (Util.getMeasuringTimeMs() % 6000) / 6000f + offset;
-		// tylko odcienie od turkusu do fioletu i różu
-		float wave = Math.abs((hue % 1f) * 2 - 1);
-		return 0xFF000000 | MathHelper.hsvToRgb(0.5f + wave * 0.4f, 0.65f, 1f);
+	private void text(DrawContext c, String s, int x, int y, int color) {
+		c.drawText(textRenderer, Text.literal(s), x, y, color, false);
+	}
+
+	private void center(DrawContext c, String s, int x, int y, int color) {
+		text(c, s, x - textRenderer.getWidth(s) / 2, y, color);
+	}
+
+	private static int mix(int a, int b, float t) {
+		int result = 0;
+		for (int shift = 0; shift < 32; shift += 8) {
+			int x = a >>> shift & 255;
+			int y = b >>> shift & 255;
+			result |= Math.round(x + (y - x) * t) << shift;
+		}
+		return result;
+	}
+
+	/** Płynący gradient między dwoma kolorami motywu. */
+	private int accent(float offset) {
+		double phase = Util.getMeasuringTimeMs() / 700.0 + offset * Math.PI * 2;
+		return mix(col[A1], col[A2], (float) (Math.sin(phase) + 1) / 2);
 	}
 
 	private static void rounded(DrawContext c, int x, int y, int w, int h, int color) {
@@ -97,26 +184,13 @@ public class PlayerHiderScreen extends Screen {
 			float dx = x - mouseX;
 			float dy = y - mouseY;
 			float dist = (float) Math.sqrt(dx * dx + dy * dy);
-			if (dist < 50 && dist > 0) { // gwiazdki uciekają od kursora
+			if (dist < 50 && dist > 0) {
 				x += (int) (dx / dist * (50 - dist) * 0.5f);
 				y += (int) (dy / dist * (50 - dist) * 0.5f);
 			}
 			int size = s[2] > 1 ? 2 : 1;
-			c.fill(x, y, x + size, y + size, 0x99C4B5FD);
+			c.fill(x, y, x + size, y + size, accent(s[0]));
 		}
-	}
-
-	private void panel(DrawContext c) {
-		for (int i = 6; i > 0; i--) { // poświata
-			rounded(c, left - i, top - i, W + i * 2, H + i * 2, (rainbow(0) & 0xFFFFFF) | 0x12000000);
-		}
-		rounded(c, left - 1, top - 1, W + 2, H + 2, rainbow(0));
-		rounded(c, left, top, W, H, 0xFF0F1224);
-		c.fillGradient(left + 3, top + 3, left + W - 3, top + 30, 0xFF2E2A72, 0xFF0F1224);
-		for (int x = 0; x < W - 24; x += 2) { // tęczowa linia
-			c.fill(left + 12 + x, top + 29, left + 14 + x, top + 30, rainbow(x / 500f));
-		}
-		rounded(c, left + 12, top + 94, W - 24, 52, 0xFF181C33);
 	}
 
 	@Override
@@ -125,15 +199,27 @@ public class PlayerHiderScreen extends Screen {
 		step = Math.min(1f, (now - lastFrame) / 160f);
 		lastFrame = now;
 		knob += ((PlayerHider.isEnabled() ? 1 : 0) - knob) * step;
-
-		// tło i widżety rysuje super.render, panel dokładamy w renderBackground
-		float open = Math.min(1f, (now - opened) / 300f);
-		int slide = (int) ((1 - open) * (1 - open) * (1 - open) * 40);
+		float t = Math.min(1f, (now - switched) / 350f);
+		for (int i = 0; i < col.length; i++) {
+			col[i] = mix(from[i], theme.colors[i], t);
+		}
 
 		renderBackground(c, mouseX, mouseY, delta);
+		float open = 1 - Math.min(1f, (now - opened) / 300f);
+		int slide = (int) (open * open * open * 40);
 		c.getMatrices().push();
 		c.getMatrices().translate(0f, (float) slide, 0f);
-		panel(c);
+
+		for (int i = 7; i > 0; i--) {
+			rounded(c, left - i, top - i, W + i * 2, H + i * 2, accent(0) & 0x00FFFFFF | 0x10000000);
+		}
+		rounded(c, left - 1, top - 1, W + 2, H + 2, accent(0));
+		rounded(c, left, top, W, H, col[BG]);
+		for (int x = 0; x < W - 24; x += 2) {
+			c.fill(left + 12 + x, top + 31, left + 14 + x, top + 33, accent(x / 500f));
+		}
+		rounded(c, left + 12, top + 97, W - 24, 52, col[CARD]);
+
 		for (var child : children()) {
 			if (child instanceof Glow glow) {
 				glow.render(c, mouseX, mouseY - slide, delta);
@@ -142,20 +228,17 @@ public class PlayerHiderScreen extends Screen {
 
 		c.getMatrices().push();
 		c.getMatrices().translate(left + W / 2f, top + 11f, 0f);
-		c.getMatrices().scale(1.3f, 1.3f, 1f);
-		c.drawCenteredTextWithShadow(textRenderer, title, 0, 0, rainbow(0.15f));
+		c.getMatrices().scale(1.5f, 1.5f, 1f);
+		center(c, title.getString(), 0, 0, accent(0.25f));
 		c.getMatrices().pop();
 
-		c.drawTextWithShadow(textRenderer, Text.literal("KLAWISZE"), left + 14, top + 83, GRAY);
-		row(c, "Ukrywanie", PlayerHiderClient.toggleKey, top + 103);
-		row(c, "Menu moda", PlayerHiderClient.menuKey, top + 129);
-
-		boolean noMenu = PlayerHiderClient.menuKey.isUnbound();
+		text(c, "KLAWISZE", left + 14, top + 86, col[MUTED]);
+		row(c, "Ukrywanie", PlayerHiderClient.toggleKey, top + 107);
+		row(c, "Menu moda", PlayerHiderClient.menuKey, top + 131);
+		text(c, "MOTYW", left + 14, top + 155, col[MUTED]);
 		String hint = waiting != null ? "Esc – odbinduj  •  lewy klik – anuluj"
-				: noMenu ? "Bez klawisza menu nie otworzysz go!"
-				: "Kliknij kafelek lub klawisz";
-		c.drawCenteredTextWithShadow(textRenderer, Text.literal(hint), left + W / 2, top + 155,
-				noMenu && waiting == null ? RED : GRAY);
+				: PlayerHiderClient.menuKey.isUnbound() ? "⚠ Menu nie ma klawisza!" : "";
+		center(c, hint, left + W / 2, top + 189, col[MUTED]);
 		c.getMatrices().pop();
 	}
 
@@ -164,8 +247,7 @@ public class PlayerHiderScreen extends Screen {
 		for (KeyBinding other : client.options.allKeys) {
 			conflict |= other != key && !key.isUnbound() && key.equals(other);
 		}
-		c.drawTextWithShadow(textRenderer, Text.literal(conflict ? label + " ⚠ konflikt" : label),
-				left + 20, y, conflict ? RED : WHITE);
+		text(c, conflict ? label + " ⚠ konflikt" : label, left + 22, y, conflict ? 0xFFF43F5E : col[TXT]);
 	}
 
 	@Override
@@ -204,24 +286,25 @@ public class PlayerHiderScreen extends Screen {
 		return false;
 	}
 
-	private interface Label {
-		Text get();
+	private interface Painter {
+		void paint(DrawContext c, int x, int y, int w, int h);
 	}
 
-	/** Przycisk ze świeceniem; bez etykiety jest kafelkiem z przełącznikiem. */
 	private class Glow extends PressableWidget {
-		private final Label label;
 		private final Runnable action;
+		private final Painter painter;
 		private float hover;
+		private long pressed;
 
-		Glow(int x, int y, int w, int h, Label label, Runnable action) {
-			super(x, y, w, h, label == null ? Text.literal("Ukrywanie graczy") : label.get());
-			this.label = label;
+		Glow(int x, int y, int w, int h, String name, Runnable action, Painter painter) {
+			super(x, y, w, h, Text.literal(name));
 			this.action = action;
+			this.painter = painter;
 		}
 
 		@Override
 		public void onPress() {
+			pressed = Util.getMeasuringTimeMs();
 			action.run();
 		}
 
@@ -229,25 +312,19 @@ public class PlayerHiderScreen extends Screen {
 		protected void renderWidget(DrawContext c, int mouseX, int mouseY, float delta) {
 			hover += ((isHovered() ? 1 : 0) - hover) * step;
 			int x = getX();
-			int y = getY();
-			int grow = Math.round(hover * 2);
-			int alpha = (int) (hover * 255) << 24;
-			rounded(c, x - grow - 1, y - 1, width + grow * 2 + 2, height + 2,
-					alpha | (rainbow(0.1f) & 0xFFFFFF));
-			rounded(c, x - grow, y, width + grow * 2, height, isHovered() ? 0xFF2D3258 : 0xFF222744);
-
-			if (label != null) {
-				c.drawCenteredTextWithShadow(textRenderer, label.get(), x + width / 2,
-						y + (height - 8) / 2, WHITE);
-				return;
+			int y = getY() - Math.round(hover * 2); // uniesienie po najechaniu
+			int glow = (int) (hover * 255) << 24 | accent(0.1f) & 0x00FFFFFF;
+			if (hover > 0.05f) {
+				rounded(c, x - 1, y - 1, width + 2, height + 2, glow);
 			}
-			boolean on = PlayerHider.isEnabled();
-			c.drawTextWithShadow(textRenderer, Text.literal("Ukrywanie graczy"), x + 10, y + 10, WHITE);
-			c.drawTextWithShadow(textRenderer, Text.literal(on ? "● WŁĄCZONE" : "● WYŁĄCZONE"),
-					x + 10, y + 25, on ? GREEN : RED);
-			int sx = x + width - 60;
-			rounded(c, sx, y + 11, 48, 20, on ? 0xFF10B981 : 0xFF475569);
-			rounded(c, sx + 2 + Math.round(knob * 28), y + 13, 16, 16, WHITE);
+			rounded(c, x, y, width, height, mix(col[CARD], col[HOVER], hover));
+			painter.paint(c, x, y, width, height);
+			float flash = 1 - Math.min(1f, (Util.getMeasuringTimeMs() - pressed) / 250f);
+			if (flash > 0) {
+				int grow = Math.round((1 - flash) * 5);
+				c.drawBorder(x - grow, y - grow, width + grow * 2, height + grow * 2,
+						(int) (flash * 255) << 24 | col[A1] & 0x00FFFFFF);
+			}
 		}
 
 		@Override
